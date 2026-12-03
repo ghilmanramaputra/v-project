@@ -49,6 +49,11 @@ const NTFY_TOPIC = (process.env.NTFY_TOPIC || local.ntfyTopic || "").trim();
 const REPO = process.env.GITHUB_REPOSITORY || local.githubRepo || "";
 const STATE_PATH = config.stateFile || "state.json";
 const DIGEST_HOUR = Number(config.digestHourWib ?? 7);
+// Until this moment (pausedUntil in config.json) nothing is checked: no site is contacted, nothing is sent.
+const PAUSED_UNTIL = config.pausedUntil ? Date.parse(config.pausedUntil) : 0;
+if (Number.isNaN(PAUSED_UNTIL)) throw new Error("pausedUntil di config.json bukan tanggal yang benar");
+const isPaused = () => Date.now() < PAUSED_UNTIL;
+const pausedText = () => `Dimatikan sementara sampai ${new Date(PAUSED_UNTIL + 7 * 3600 * 1000).toISOString().slice(0, 16).replace("T", " ")} WIB`;
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36";
 
 // ---------- title filter ----------
@@ -441,6 +446,7 @@ async function sendDigest(lows, rate) {
 
 // ---------- one check ----------
 async function checkOnce() {
+  if (isPaused()) return;
   const { state } = await loadState();
   const rate = await getRate(state);
 
@@ -639,12 +645,15 @@ if (ARGS.has("--test-phone")) {
 const loopMinutes = ON_ACTIONS || ARGS.has("--once") || ARGS.has("--digest") ? 0 : Number(local.loopMinutes || 0);
 if (loopMinutes) {
   log(`V-Project memantau ${products.map((p) => p.name).join(", ")} setiap ${loopMinutes} menit. Catatan bersama: ${REPO || "(lokal)"}`);
+  if (isPaused()) log(pausedText());
   for (;;) {
     try { await checkOnce(); } catch (e) { log(`ERROR: ${e.message}`); }
     await sleep(loopMinutes * 60000 + Math.random() * 30000);
   }
+} else if (isPaused()) {
+  log(pausedText());
 } else {
-  const checks = Number(process.env.CHECKS || 1), gap = Number(process.env.INTERVAL_SEC || 180);
+  const checks =Number(process.env.CHECKS || 1), gap = Number(process.env.INTERVAL_SEC || 180);
   for (let i = 0; i < checks; i++) {
     if (i > 0) await sleep(gap * 1000);
     try { await checkOnce(); } catch (e) { log(`ERROR: ${e.message}`); }
