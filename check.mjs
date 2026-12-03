@@ -391,7 +391,7 @@ const GH_URL = `https://api.github.com/repos/${REPO}/contents/${STATE_PATH}`;
 const ghHeaders = () => ({ Authorization: `Bearer ${ghToken}`, Accept: "application/vnd.github+json", "User-Agent": "v-project" });
 const parseState = (text) => {
   const s = JSON.parse(text.replace(/^\uFEFF/, ""));
-  return { ids: s.ids || null, fails: s.fails || 0, low: s.low || {}, lowHist: s.lowHist || {}, digestDate: s.digestDate || "", rate: s.rate || null, tpShops: s.tpShops || [] };
+  return { ids: s.ids || null, fails: s.fails || 0, low: s.low || {}, lowHist: s.lowHist || {}, digestDate: s.digestDate || "", rate: s.rate || null, tpShops: s.tpShops || [], resumed: s.resumed || "" };
 };
 const emptyState = () => parseState("{}");
 
@@ -499,6 +499,23 @@ async function checkOnce() {
       message: [`${items.length} listing yang sudah ada dicatat. Termurah saat ini:`, ...products.map((p) => lowLine(p, lows[p.key], rate)), rateLine(rate)].filter(Boolean).join("\n"),
       url: products[0].page,
     });
+    return;
+  }
+
+  // First check after a pause: what came in meanwhile is recorded without notifying, then one
+  // "menyala lagi" message. A Tokopedia shop that can't be read now is recorded at a later check.
+  if (config.pausedUntil && state.resumed !== config.pausedUntil) {
+    let first = false;
+    await updateState((st) => {
+      first = st.resumed !== config.pausedUntil;
+      st.resumed = config.pausedUntil;
+      st.ids = addIds(st.ids, [...items, ...tpItems].map((i) => i.id)); st.fails = 0; markTp(st);
+      if (!tp) st.tpShops = [];
+      saveLows(st); saveRate(st);
+      if (wibNow().getUTCHours() >= DIGEST_HOUR) st.digestDate = wibDate();
+    });
+    log("Menyala lagi: barang yang masuk selama dimatikan dicatat tanpa notifikasi.");
+    if (first) await notify({ title: "V-Project menyala lagi", message: "Mulai sekarang hanya barang yang baru masuk yang dikirim.", tags: ["white_check_mark"], priority: 3 });
     return;
   }
 
