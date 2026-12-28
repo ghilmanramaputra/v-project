@@ -441,10 +441,14 @@ function lowLine(p, low, rate) {
   return low ? `${p.name}: ${rp(low.price, rate)}` : `${p.name}: belum ada listing`;
 }
 
+// Only listings confirmed Japanese are notified: an original item number listed for the product in
+// config (era.old.codes). No product has one yet, so no Mercari item notifications go out.
+const isJapan = (name, keys) => config.products.some((p) => keys.includes(p.key) && (p.era?.old?.codes || []).some((c) => (name || "").normalize("NFKC").includes(c)));
+
 async function sendDigest(lows, rate) {
   for (const p of products) {
     const low = lows[p.key];
-    if (!low) continue;
+    if (!low || !isJapan(low.name, [p.key])) continue;
     await notify({
       title: `RANGKUMAN PAGI | ${p.name} termurah: ${rp(low.price, rate)}`,
       message: [low.name, rateLine(rate)].filter(Boolean).join("\n"),
@@ -532,6 +536,7 @@ async function checkOnce() {
   const seen = new Set(state.ids);
   const fresh = items.filter((i) => !seen.has(i.id));
   for (const n of fresh) {
+    if (!isJapan(n.name, products.filter((p) => n.products.includes(p.name)).map((p) => p.key))) continue;
     if (!ON_ACTIONS) log(`BARU [${n.products.join(" + ")}]: ${n.price} yen | ${n.name} | ${n.url}`);
     await notify({
       title: `BARU | ${n.products.join(" + ")}: ${rp(n.price, rate)}`,
@@ -573,6 +578,7 @@ async function checkOnce() {
     if (!low || !prev || low.price >= prev.price) continue;
     const before = (state.lowHist[p.key] || {})[low.id];
     if (before !== undefined && before <= low.price) continue;
+    if (!isJapan(low.name, [p.key])) continue;
     if (!ON_ACTIONS) log(`TERMURAH [${p.name}]: ${low.price} yen (sebelumnya ${prev.price}) | ${low.name} | ${low.url}`);
     await notify({
       title: `TERMURAH | ${p.name}: ${rp(low.price, rate)}`,
